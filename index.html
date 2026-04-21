@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>UNO Online Room</title>
+    <style>
+        :root {
+            --red: #eb5757; --blue: #2f80ed; --green: #27ae60; --yellow: #f2c94c;
+        }
+        body { background: #1a1a1a; color: white; font-family: 'Segoe UI', sans-serif; margin: 0; overflow: hidden; }
+        
+        /* Список игроков полукругом */
+        #players {
+            display: flex; justify-content: center; flex-wrap: wrap;
+            gap: 8px; padding: 10px; background: rgba(0,0,0,0.3);
+            border-bottom: 2px solid #333; height: 100px; overflow-y: auto;
+        }
+        .p-badge {
+            width: 50px; height: 65px; background: #333; border-radius: 6px;
+            font-size: 10px; text-align: center; border: 2px solid transparent;
+            transition: 0.3s;
+        }
+        .p-badge.active { border-color: #00ff00; transform: scale(1.1); box-shadow: 0 0 10px #00ff00; }
+
+        /* Стол */
+        .table { display: flex; justify-content: center; align-items: center; height: calc(100vh - 320px); gap: 20px; }
+        
+        .card {
+            width: 70px; height: 105px; border-radius: 10px;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            font-weight: bold; border: 3px solid white; font-size: 20px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.5); user-select: none;
+        }
+        .red { background: var(--red); } .blue { background: var(--blue); }
+        .green { background: var(--green); } .yellow { background: var(--yellow); }
+        .card.selected { transform: translateY(-30px); border-color: #00ff00; }
+
+        /* Рука игрока */
+        #my-hand {
+            position: fixed; bottom: 0; width: 100%; height: 160px;
+            display: flex; overflow-x: auto; align-items: flex-end;
+            padding: 10px; gap: 8px; background: rgba(0,0,0,0.5);
+        }
+
+        #btn-play {
+            position: fixed; right: 20px; bottom: 180px;
+            width: 70px; height: 70px; border-radius: 50%;
+            background: #27ae60; border: none; color: white; font-weight: bold;
+            display: none; cursor: pointer; z-index: 100;
+        }
+        .deck-back { background: #000; color: white; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+    <div id="players"></div>
+
+    <div class="table">
+        <div class="card deck-back" onclick="drawCard()">UNO</div>
+        <div id="top-card"></div>
+    </div>
+
+    <button id="btn-play" onclick="playSelected()">ХОД</button>
+    <div id="my-hand"></div>
+
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <script>
+        // ЗАМЕНИ АЙПИ ТУТ!
+        const socket = io("http://172.20.10.2:5000");
+        
+        let selectedIndices = [];
+        let canMove = false;
+
+        const userName = prompt("Введи свой ник:") || "Игрок";
+        socket.emit('join', { name: userName });
+
+        socket.on('state', (state) => {
+            // Отображение игроков
+            const pDiv = document.getElementById('players');
+            pDiv.innerHTML = state.players.map((p, i) => `
+                <div class="p-badge ${i === state.current_turn ? 'active' : ''}">
+                    <div style="margin-top:5px">${p.name}</div>
+                    <div style="font-size:18px">🎴${p.count}</div>
+                </div>
+            `).join('');
+
+            // Верхняя карта
+            const tc = state.top_card;
+            document.getElementById('top-card').innerHTML = 
+                `<div class="card ${tc.color}">${formatValue(tc.value)}</div>`;
+
+            // Моя рука
+            canMove = state.is_my_turn;
+            document.getElementById('btn-play').style.display = canMove ? 'block' : 'none';
+            
+            const handDiv = document.getElementById('my-hand');
+            handDiv.innerHTML = state.my_hand.map((c, i) => `
+                <div class="card ${c.color}" onclick="toggleCard(${i}, this)">
+                    ${formatValue(c.value)}
+                </div>
+            `).join('');
+            selectedIndices = [];
+        });
+
+        function formatValue(v) {
+            if (v === 'reverse') return '⇄';
+            if (v === 'skip') return '⊘';
+            return v;
+        }
+
+        function toggleCard(idx, el) {
+            if (!canMove) return;
+            const pos = selectedIndices.indexOf(idx);
+            if (pos > -1) {
+                selectedIndices.splice(pos, 1);
+                el.classList.remove('selected');
+            } else {
+                if (selectedIndices.length < 2) {
+                    selectedIndices.push(idx);
+                    el.classList.add('selected');
+                }
+            }
+        }
+
+        function playSelected() {
+            if (selectedIndices.length > 0) {
+                socket.emit('play_cards', { indices: selectedIndices });
+            }
+        }
+
+        function drawCard() {
+            if (canMove) socket.emit('draw_card');
+        }
+    </script>
+</body>
+</html>
+
